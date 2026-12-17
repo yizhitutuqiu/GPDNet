@@ -68,6 +68,8 @@ class MIA(Dataset):
         emg = torch.from_numpy(np.load(path / "emgvalues.npy")).float()
         if pose.shape != (30, 25, 3) or emg.shape != (30, 8):
             raise ValueError(f"Unexpected shape at {path}: {pose.shape}, {emg.shape}")
+        if not torch.isfinite(pose).all() or not torch.isfinite(emg).all():
+            raise ValueError(f"Nonfinite signals at {path}")
         return root_relative(pose), emg, EXERCISES.index(path.parent.name)
 
 
@@ -80,11 +82,15 @@ def mia_splits(root, protocol, fold):
         for p in paths:
             if len(p.parts) != 5 or p.parts[0] != "MIADatasetOfficial" or ".." in p.parts:
                 raise ValueError(f"Malformed MIA entry: {p}")
+            if p.parts[2] not in {f"Subject{i}" for i in range(10)} or p.parts[3] not in EXERCISES:
+                raise ValueError(f"Unexpected subject or exercise: {p}")
         return paths
 
     if protocol == "id":
         train = sorted(read("datasetsplits/train.txt"))
         groups = {ex: read(f"generalization_ID_nocond_exercises/val{ex}.txt") for ex in EXERCISES}
+        if any(p.parts[3] != ex for ex, paths in groups.items() for p in paths):
+            raise ValueError("MIA ID exercise does not match its reporting group")
         dev = sorted(p for paths in groups.values() for p in paths)
     else:
         if protocol.endswith("person"):
@@ -148,11 +154,32 @@ def gait_splits(root, protocol, fold):
     if not (root / "READY.json").is_file():
         raise ValueError("Run scripts/prepare_gait120.py to completion first")
     spec = json.loads((root / "specification.json").read_text())
+    hashes = json.loads((root / "READY.json").read_text()).get("cache_sha256")
     pieces = defaultdict(list)
     for i in range(1, 121):
-        with np.load(root / f"S{i:03d}.npz") as pack:
+        person = f"S{i:03d}"
+        path = root / f"{person}.npz"
+        if hashes is not None and hashlib.sha256(path.read_bytes()).hexdigest() != hashes.get(
+            person
+        ):
+            raise ValueError(f"Changed Gait120 cache: {path}")
+        with np.load(path) as pack:
             for field in ("angles", "emg", "labels", "keys"):
                 pieces[field].append(pack[field])
+        keys = pieces["keys"][-1]
+        labels = pieces["labels"][-1]
+        if labels.shape != (len(keys),) or any(
+            len(k.split("/")) != 5
+            or k.split("/")[0] != person
+            or not 0 <= label < len(spec["tasks"])
+            or k.split("/")[1] != spec["tasks"][label]
+            for k, label in zip(keys, labels)
+        ):
+            raise ValueError(f"Incorrect subject or action labels in {path}")
+        for field, width in (("angles", 6), ("emg", 12)):
+            values = pieces[field][-1]
+            if values.shape != (len(keys), 30, width) or not np.isfinite(values).all():
+                raise ValueError(f"Malformed {field} in {path}")
     data = {field: np.concatenate(parts) for field, parts in pieces.items()}
     keys = data.pop("keys")
     if len(set(keys)) != len(keys):

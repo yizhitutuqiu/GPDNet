@@ -12,6 +12,14 @@ This PyTorch implementation covers the main experiments on **Muscles in Action
 (MIA)** and **Gait120** with ConvTrans, BiLSTM and FConv. It includes source
 code and numerical results, not datasets, pretrained weights or upstream trainers.
 
+> **MIA evaluation limits.** ID is not a frame-independent test: 594 of 4,777
+> reporting windows share at least one exact paired frame with training.
+> The shared prior was selected on those 4,777 windows, including groups later
+> held out in shared OOD. Use strict OOD for source-only selection.
+> See the [overlap check and sensitivity results](docs/results.md#mia-id-sensitivity).
+> [Official ConvTrans](docs/official_mia.md) uses a different training budget
+> and a historical scoring exception. ID Pose2EMG needs an external checkpoint.
+
 ## Quick start
 
 Use Python 3.10 or newer and install PyTorch for your platform. From the
@@ -53,12 +61,12 @@ comparisons, including the three exceptions.
 | Recompute the 60 aggregate comparisons | Installed package only | `python -m gpdnet.reproduce` |
 | Check the exact split lists and order | Dataset | [Split verification](docs/reproduction.md#verify-data) |
 | Train from scratch | Dataset and compute | [Command generator](docs/reproduction.md#train-from-scratch) |
+| Run the official MIA ConvTrans control | External MIA checkout and CUDA | [Baseline guide](docs/official_mia.md) |
 | Score your trained predictor | Dataset and your Stage 2 checkpoint | [Evaluation](docs/reproduction.md#evaluate-a-predictor) |
 
-No author checkpoint is needed for training. The [reproduction guide](docs/reproduction.md)
+No author checkpoint is needed to train GPDNet. The [reproduction guide](docs/reproduction.md)
 distinguishes the 408 archived pairs from fixed-weight checks and new training
-runs. The official MIA ConvTrans baseline uses the upstream training code;
-the local bare model does not implement subject conditioning.
+runs. We have not verified full-budget retraining of the entire matrix.
 
 ## Train and evaluate
 
@@ -142,6 +150,7 @@ Please cite our paper using [BibTeX](citation.bib) or [CITATION.cff](CITATION.cf
 
 The original GPDNet code is available under the [MIT License](LICENSE).
 Third-party software and datasets remain subject to their own terms.
+See [third-party provenance](THIRD_PARTY.md) before using external resources.
 
 The ConvTrans design and MIA protocols follow [Muscles in Action](https://github.com/mchiquier/musclesinaction)
 by Chiquier et al. The Gait120 experiments use the [Gait120 dataset](https://doi.org/10.6084/m9.figshare.27677016.v1)

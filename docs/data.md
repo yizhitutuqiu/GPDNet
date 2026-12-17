@@ -30,6 +30,11 @@ Use `emgvalues.npy` (30 x 8), not the pre-standardized arrays. Keep the first
 15 per-exercise lists; the generic upstream `datasetsplits/val.txt` is not
 this evaluation set.
 
+These lists isolate paths, not frames. See the [ID audit](results.md#mia-id-sensitivity)
+before interpreting them. The separate [official control](official_mia.md)
+also reads `joints2d.npy` and the original ID trainer order from
+`generalization_ID_nocond_exercises/train.txt`. It needs the external checkout.
+
 ## Gait120
 
 Obtain [Gait120 v1](https://doi.org/10.6084/m9.figshare.27677016.v1).
@@ -59,6 +64,12 @@ python -m venv .venv-gait
 Use `--data data/gait120/prepared_30frames` for both stages and evaluation.
 The script saves raw synchronized windows, audit records and split metadata.
 The loader fits normalization statistics separately for the requested protocol.
+New caches store a SHA-256 digest of each subject's raw MAT and ordered motion
+files, and one of the generated NPZ. Rerun preparation to check raw inputs;
+training reads only prepared files and checks NPZ hashes when present. An old
+cache without hashes can still be read but cannot verify signal provenance.
+For changed inputs or legacy caches, prepare in a fresh directory. Never
+replace a failed digest with one computed from unverified files.
 
 The official 2,000 Hz envelope is averaged in groups of 20 to align with 100 Hz
 motion. Windows are 30 samples with stride 15, never crossing a cycle boundary.

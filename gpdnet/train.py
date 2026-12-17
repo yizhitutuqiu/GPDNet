@@ -29,8 +29,8 @@ def load_prior(path, dataset, protocol, fold, fingerprint=None):
     actual = (cfg["stage"], cfg["dataset"], cfg["protocol"], cfg["fold"])
     if actual != expected:
         raise ValueError(f"Wrong Stage 1 checkpoint: expected {expected}, got {actual}")
-    if fingerprint and not protocol.startswith("shared") and cfg.get("split_sha256") != fingerprint:
-        raise ValueError("Stage 1 and Stage 2 use different split lists")
+    if fingerprint and cfg.get("split_sha256") != fingerprint:
+        raise ValueError("Stage 1 checkpoint does not match the expected prior split")
     prior = Prior(dataset, cfg["tokens"])
     prior.load_state_dict(saved["model"])
     return prior
@@ -149,6 +149,11 @@ def build(args, stats, fingerprint):
     )
 
 
+def adapt_gradients(optimizer, dataset):
+    # Zero gradients still advance AdamW moments and decay; None skips the parameter.
+    optimizer.zero_grad(set_to_none=dataset == "gait120")
+
+
 def train(args):
     pretrain = args.stage == 1
     gait = args.dataset == "gait120"
@@ -176,7 +181,10 @@ def train(args):
         num_workers=args.workers,
         persistent_workers=persistent,
     )
-    model = build(args, splits.stats, splits.fingerprint).to(args.device)
+    prior_digest = splits.fingerprint
+    if args.prior and args.protocol.startswith("shared-"):
+        prior_digest = load_splits(args.dataset, args.data, "id").fingerprint
+    model = build(args, splits.stats, prior_digest).to(args.device)
     stats = {k: v.to(args.device) for k, v in splits.stats.items()}
     cfg = {k: v for k, v in vars(args).items() if k not in ("data", "output", "prior", "device")}
     cfg["tokens"] = model.tokens
@@ -221,8 +229,7 @@ def train(args):
             raise FloatingPointError(f"Non-finite loss at step {step + 1}")
         loss.backward()
         if pretrain and 200 <= step < 300:
-            # Preserve the original AdamW treatment of the EMA adaptation interval.
-            optimizer.zero_grad(set_to_none=gait)
+            adapt_gradients(optimizer, args.dataset)
         if not pretrain or gait:
             torch.nn.utils.clip_grad_norm_(model.parameters(), 1.0)
         optimizer.step()
@@ -268,8 +275,8 @@ def main():
     parser.add_argument("--fold")
     parser.add_argument("--task", choices=("emg2pose", "pose2emg"))
     parser.add_argument("--prior", type=Path)
-    parser.add_argument("--backbone", choices=("convtrans", "bilstm", "fconv"), default="convtrans")
-    parser.add_argument("--fusion", choices=("dpfd", "add", "bare"), default="dpfd")
+    parser.add_argument("--backbone", choices=("convtrans", "bilstm", "fconv"))
+    parser.add_argument("--fusion", choices=("dpfd", "add", "bare"))
     parser.add_argument("--freeze-ema", action="store_true")
     parser.add_argument("--tokens", type=int, choices=(1, 2, 4, 8), help="Stage 1 only")
     parser.add_argument("--device", default="cuda" if torch.cuda.is_available() else "cpu")
@@ -283,6 +290,12 @@ def main():
     gait = args.dataset == "gait120"
     if args.workers is None:
         args.workers = 0 if gait else 8 if pretrain else 2
+    if args.workers < 0:
+        parser.error("--workers must be nonnegative")
+    if pretrain and (args.backbone or args.fusion or args.freeze_ema):
+        parser.error("--backbone, --fusion and --freeze-ema are Stage 2 options")
+    args.backbone = args.backbone or "convtrans"
+    args.fusion = args.fusion or "dpfd"
     if pretrain:
         if args.prior or args.task or args.protocol.startswith("shared"):
             parser.error("Stage 1 uses id or a strict fold, without --task/--prior")
@@ -290,6 +303,13 @@ def main():
     else:
         if args.tokens or not args.task or (args.fusion != "bare" and not args.prior):
             parser.error("Stage 2 needs --task and (unless bare) --prior; omit --tokens")
+        if args.fusion == "bare":
+            if args.freeze_ema:
+                parser.error("Bare models have no EMA table")
+            if args.dataset == "mia" and args.backbone == "convtrans":
+                parser.error("Use python -m gpdnet.official_mia for the bare MIA ConvTrans")
+            if bool(args.prior) != normalize_mia_target(args):
+                parser.error("Bare --prior is required only for MIA ID/shared Pose2EMG statistics")
     if args.steps is None:
         args.steps = (
             3200 if gait else 6000 if pretrain else 20000 if args.protocol == "id" else 10000

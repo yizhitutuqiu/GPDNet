@@ -19,6 +19,9 @@ keywords = ["electromyography", "human motion", "vector quantization", "multimod
 requires-python = ">=3.10"
 dependencies = ["torch>=2.1", "numpy>=1.23", "scikit-learn>=1.2"]
 
+[project.optional-dependencies]
+official = ["torchvision", "matplotlib", "PyYAML", "tqdm"]
+
 [tool.setuptools]
 packages = ["gpdnet"]
 

@@ -3,12 +3,12 @@
 from __future__ import annotations
 
 import argparse
+import hashlib
 import json
 from pathlib import Path
 import time
 
 import numpy as np
-import pandas as pd
 
 TASKS = (
     "LevelWalking",
@@ -68,6 +68,8 @@ def load_tables(path):
 
 
 def simplify(value):
+    import pandas as pd
+
     if isinstance(value, pd.DataFrame):
         return value
     if isinstance(value, dict):
@@ -81,6 +83,8 @@ def simplify(value):
 
 
 def read_mot(path):
+    import pandas as pd
+
     with Path(path).open() as handle:
         for line in handle:
             if line.strip().lower() == "endheader":
@@ -115,7 +119,21 @@ def subject_split(subjects):
     return dict(train=sorted(order[:84]), dev=sorted(order[84:102]), test=sorted(order[102:]))
 
 
+def source_digest(root):
+    digest = hashlib.sha256()
+    files = [root / "EMG/ProcessedData.mat", *sorted((root / "JointAngle").glob("*/Trial*/*.mot"))]
+    for path in files:
+        digest.update(path.relative_to(root).as_posix().encode() + b"\0")
+        digest.update(path.stat().st_size.to_bytes(8, "big"))
+        with path.open("rb") as handle:
+            for chunk in iter(lambda: handle.read(1024 * 1024), b""):
+                digest.update(chunk)
+    return digest.hexdigest()
+
+
 def prepare(DATA, inspect=False):
+    import pandas as pd
+
     OUT = DATA / "prepared_30frames"
     people = sorted(
         p.parent.parent.name for p in (DATA / "extracted").glob("*/EMG/ProcessedData.mat")
@@ -152,8 +170,15 @@ def prepare(DATA, inspect=False):
     for i, person in enumerate(people):
         cache = OUT / f"{person}.npz"
         audit = OUT / f"{person}_audit.json"
+        source_hash = source_digest(DATA / "extracted" / person)
         if cache.exists() and audit.exists():
-            columns = json.loads(audit.read_text())["emg_columns"]
+            record = json.loads(audit.read_text())
+            if (
+                record.get("source_sha256") != source_hash
+                or record.get("cache_sha256") != hashlib.sha256(cache.read_bytes()).hexdigest()
+            ):
+                raise ValueError(f"Changed or unverified {person}; prepare in a fresh directory")
+            columns = record["emg_columns"]
             if emg_columns is not None and columns != emg_columns:
                 raise ValueError(f"Unexpected EMG ordering in {cache}")
             emg_columns = columns
@@ -213,6 +238,8 @@ def prepare(DATA, inspect=False):
             json.dumps(
                 dict(
                     emg_columns=emg_columns,
+                    source_sha256=source_hash,
+                    cache_sha256=hashlib.sha256(cache.read_bytes()).hexdigest(),
                     accepted=[a for a in accepted if a["subject"] == person],
                     errors=[e for e in errors if e["subject"] == person],
                 ),
@@ -240,6 +267,7 @@ def prepare(DATA, inspect=False):
         json.dumps(
             dict(
                 completed=time.time(),
+                cache_sha256={p: a["cache_sha256"] for p, a in zip(people, audits)},
                 counts=counts,
                 accepted_cycles=len(all_accepted),
                 rejected_cycles=all_errors,

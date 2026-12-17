@@ -4,11 +4,17 @@ Each cell shows the **bare backbone** followed by **the same backbone with
 GPDNet**. Bold indicates the lower error. These are the camera-ready scores,
 not results from a new training run.
 
-- **ID:** new clips from known groups.
+- **ID:** reporting windows from known groups, not necessarily unseen frames.
 - **Shared:** Stage 1 uses paired training clips across groups; Stage 2
   excludes the held-out group from training.
 - **Strict:** neither stage trains on the held-out group. Selection uses
   source data only.
+
+**MIA caveats:** The 4,777 ID reporting windows also selected the shared Stage 1
+checkpoint. The [ID sensitivity check](#mia-id-sensitivity) below is a fixed-model
+diagnostic. The [official baseline guide](official_mia.md) distinguishes 18.47
+(historical shared-person scoring) from 18.65 (full evaluation), and describes
+the unequal training budgets. Scores below preserve the published protocols.
 
 ## MIA: EMG to pose (MPJPE, mm)
 
@@ -61,3 +67,34 @@ Run `python -m gpdnet.reproduce` to aggregate the [fold scores](../gpdnet/benchm
 The [OOD summary](ood_reference.csv) contains the 48 OOD comparisons at
 full precision. See [protocols](experiments.md) and [reproduction](reproduction.md)
 for training commands and the extent of independent checks.
+
+## MIA ID sensitivity
+
+For every frame we hashed the raw EMG vector together with the first 25 uncentered
+3D joints, before dtype conversion. Against 19,563 ID training windows, 594/4,777
+reporting windows (12.43%) contained exact matches, totaling 14,673 matching
+frame positions. In 379 windows (7.93%) all 30 frames matched somewhere in the
+training pool, not necessarily in one training window. This test detects exact
+paired bytes, not near duplicates or recording independence.
+
+Keeping the same BiLSTM weights and averaging the 15 exercise scores equally:
+
+| Metric, lower is better | All 4,777: bare / GPDNet | Remaining 4,183: bare / GPDNet |
+| --- | ---: | ---: |
+| Stored MPJPE (mm) | 51.76 / 50.10 | 52.09 / 50.54 |
+| Raw EMG RMSE | 10.58 / 10.80 | 11.07 / 11.30 |
+
+The ranking stayed the same in both directions, including the Pose2EMG loss.
+Filtering after training does not undo validation reuse. These are not new
+independent test results, and we do not extrapolate to other backbones.
+No exact paired frames matched between Stage 2 training and outer reporting
+in the 50 shared/strict person and exercise splits. This does not test the
+shared prior's exposure to those groups.
+
+```bash
+python -m gpdnet.overlap --data data/mia --check-ood
+python -m gpdnet.overlap --data data/mia --checkpoint runs/bare/best.pt --checkpoint runs/dpfd/best.pt
+```
+
+The second command takes locally trained MIA ID predictors (one or more).
+It rescores the original and filtered sets without updating any parameters.

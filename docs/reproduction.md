@@ -21,7 +21,11 @@ Other OOD groups use equal fold weights. No fold filter is permitted here.
 The last two columns count GPDNet models checked with real inputs and those
 with a file hash from the authors' local audit, respectively. Neither
 column counts retraining runs. Bare scores are historical controls, not
-recomputed by this command. See [baseline provenance](experiments.md).
+recomputed by this command. See [baseline provenance](experiments.md) and
+the [official ConvTrans adapter](official_mia.md). The generated training
+commands cover the GPDNet side only. For other local bare controls reuse
+the Stage 2 commands with a new output, `--fusion bare` and the
+[task-specific prior rules](experiments.md#controls).
 
 | Dataset | Paired settings | GPDNet replays | Local file hashes |
 | --- | ---: | ---: | ---: |

@@ -21,7 +21,7 @@ class ConvTrans(nn.Module):
             nn.Linear(128 if inputs == 75 else 126, 8)
         self.conv1 = nn.Conv2d(1, 126, (8 if gait_adapter else inputs, 9), padding=(0, 4))
         phase = torch.arange(30)[:, None] * torch.exp(
-            torch.arange(0, 126, 2) * (-math.log(10000.0) / 126)
+            torch.arange(0, 126, 2) * -math.log(10000.0) / 126
         )
         self.register_buffer("positions", torch.stack((phase.sin(), phase.cos()), -1).flatten(1))
         self.dropout = nn.Dropout(0.1)
@@ -61,6 +61,13 @@ class Temporal(nn.Module):
     def __init__(self, backbone, inputs, outputs, tokens, fusion, *, paper_init=False):
         super().__init__()
         self.fusion, self.backbone = fusion, backbone
+        if fusion == "bare" and backbone == "convtrans" and inputs in (6, 12):
+            # Gait120 built the full module even for the control. Preserve RNG order
+            # through the two positional draws, but retain only the active network.
+            self.net = Temporal(backbone, inputs, outputs, 8, "dpfd", paper_init=True).net
+            torch.empty(1, 1, 8, 256).normal_(std=0.02)
+            torch.empty(1, 30, 1, 256).normal_(std=0.02)
+            return
         width, hidden = (126, 128) if backbone == "convtrans" else (512, 512)
         if fusion != "bare":
             self.to_dcsa = nn.Linear(width, 256)
@@ -130,7 +137,6 @@ class Temporal(nn.Module):
             return head(self.encode(self.from_dcsa(combined)))
 
         # DPFD: both branches reuse the same projection and temporal weights.
-        # Both paths use the same output projection and temporal stack.
         alpha = self.alpha_logit.sigmoid()
         residual = self.highpass_norm(continuous - alpha * reference)
         dynamics = self.encode(self.from_dcsa(residual))

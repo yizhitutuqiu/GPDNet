@@ -23,6 +23,17 @@ and their normalization statistics. For each outer training set, sort the
 remaining subject identifiers and use index `602 % number_of_subjects` as
 source validation. The test group never selects the checkpoint.
 
+**MIA prior selection clarification.** There was no *separate* shared Stage 1
+development split. The trainer resolved the default validation list to the
+same 4,777 ID reporting windows (the sorted union of 15 exercise lists).
+It selected the lowest validation total loss, averaged across validation
+batches; the archived best was step 6,000. These validation batches did not
+backpropagate, but they include the target groups of subsequent shared OOD
+folds. ID contains [frame overlap](results.md#mia-id-sensitivity). Neither ID
+nor shared OOD should be interpreted as strict source-only selection. The
+official Cond controls instead use a fixed epoch, as detailed
+[here](official_mia.md).
+
 Exercise keys: `ElbowPunch`, `FrontKick`, `FrontPunch`, `HighKick`, `HookPunch`,
 `JumpingJack`, `KneeKick`, `LegBack`, `LegCross`, `RonddeJambe`, `Running`,
 `Shuffle`, `SideLunges`, `SlowSkater`, `Squat`.
@@ -54,7 +65,8 @@ python -m gpdnet.evaluate runs/gait/strict-person/fconv/best.pt \
 ```
 
 The CLI uses `pose` for the motion stream on either dataset. For Gait120 this
-means angles, denoted `angle` in the reference CSV.
+means angles, denoted `angle` in `docs/ood_reference.csv` and `pose` in the
+packaged `gpdnet/benchmarks/reference.csv`.
 
 ## Training details
 
@@ -64,7 +76,9 @@ means angles, denoted `angle` in the reference CSV.
 | Predictor updates / batch | ID 20,000, OOD 10,000 / 64 | 3,200 / 64 |
 | Validation interval, stages 1 / 2 | 200 / 400 | 200 / 200 |
 | Prior seed | 602 | 602 |
-| Predictor seed | EMG2Pose 621 for ConvTrans or strict, otherwise 620 | EMG2Pose 621, Pose2EMG 620 |
+| Predictor seed | Pose2EMG 620; EMG2Pose 621 for ConvTrans or strict, otherwise 620 | EMG2Pose 621, Pose2EMG 620 |
+
+This table excludes the [official MIA bare ConvTrans](official_mia.md).
 
 The prior uses 256 codes of dimension 256, EMA decay 0.99 and a shared
 action classifier. It starts with 200 updates without quantization or cross
@@ -75,6 +89,18 @@ use a shared weight of 0.1. The commitment coefficient ramps to 1.5.
 Stage 1 uses AdamW with 600-step warmup and cosine decay from 0.001 to
 0.00006. Stage 2 uses AdamW with cosine decay from 0.0001 to 0.000008,
 weight decay 0.0001 and gradient clipping at norm 1.
+
+The dead-code interval counts **training calls to VQ**, not optimizer steps.
+Once quantization starts, motion then EMG each increment the same counter.
+Every 200 calls (normally 100 paired updates), codes with current-batch usage
+below 0.00005 are replaced from that call's encoder vectors (pool up to 8,192)
+with small jitter. During zero-based steps 200–299 Gait120 skips resets and
+uses absent gradients, while MIA puts the modality modules in evaluation mode
+and zeros gradients: AdamW can still advance moments and apply decay. Both
+update EMA. At steps 300–1,299 assignment alone uses noise of scale 1.5 times
+the latent standard deviation; EMA sums use the original vectors. During
+warmup the shared classifier still sees both branches with quantized inputs
+replaced by continuous ones. Validation never advances the VQ counter.
 
 Encoder weights receive no gradients in Stage 2. The original MIA ConvTrans
 recipe allows the EMA lookup table to update on observed training inputs
@@ -87,11 +113,12 @@ updates the table. The predictor only stores the active input encoder.
 - `--backbone convtrans`, `bilstm` or `fconv`: stage-specific temporal architecture.
 - `--fusion dpfd` (default): internal subtraction and shared temporal correction.
 - `--fusion add`: single-path addition of the projected prior, a local control.
-- `--fusion bare`: no prior features or DPFD. Where the MIA Pose2EMG recipe
-  uses standardized targets, supply the same `--prior` for target statistics
-  only. Omitting it trains in raw units.
+- `--fusion bare`: no prior features or DPFD. For MIA BiLSTM/FConv, pass
+  `--prior` only for ID/shared Pose2EMG target statistics. Omit it for strict
+  Pose2EMG, all EMG2Pose and all Gait120 controls. For MIA bare ConvTrans
+  use the external entry point instead.
 - `--tokens 1`, `2`, `4` or `8` on Stage 1: retrain the prior and then the
-  predictor. Zero tokens means a bare backbone, not an all-zero codebook.
+  predictor. Zero tokens denotes a bare backbone, not a valid `--tokens` value.
 
 ## Reading results
 
@@ -116,10 +143,9 @@ units.
 [Reference CSV](ood_reference.csv) contains historical aggregate results, not
 predictions or a regression tolerance for retraining. MIA shared ConvTrans
 uses the conditioned official comparison; strict uses the source-selected
-unconditioned control. The local bare ConvTrans is an unconditioned
-architectural control trained by this code, not the upstream baseline
-trainer. Use the [upstream code](https://github.com/mchiquier/musclesinaction)
-for official baselines. The default DPFD training path preserves the original
+unconditioned control. Use the [official training and scoring adapter](official_mia.md).
+Gait120 bare ConvTrans preserves even the unused adapter and positional
+initialization draws, retaining only active weights. The default DPFD training path preserves the original
 initialization draws for discarded layers without storing them in the model.
 GPU kernels, library versions, worker settings and optimization trajectories
 can still differ. Neither a frozen output adapter nor distillation is used.
