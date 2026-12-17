@@ -1,0 +1,26 @@
+[build-system]
+requires = ["setuptools>=77.0.3"]
+build-backend = "setuptools.build_meta"
+
+[project]
+name = "gpdnet"
+version = "0.1.0"
+description = "Bidirectional joint-muscle prediction with discrete global priors"
+readme = "README.md"
+license = "MIT"
+license-files = ["LICENSE"]
+authors = [
+    {name = "Tengwei Li"},
+    {name = "Pengfei Ren"},
+    {name = "Chu Tang"},
+    {name = "Zhou Xue"},
+]
+keywords = ["electromyography", "human motion", "vector quantization", "multimodal learning"]
+requires-python = ">=3.10"
+dependencies = ["torch>=2.1", "numpy>=1.23", "scikit-learn>=1.2"]
+
+[tool.setuptools]
+packages = ["gpdnet"]
+
+[tool.setuptools.package-data]
+gpdnet = ["benchmarks/*.csv"]

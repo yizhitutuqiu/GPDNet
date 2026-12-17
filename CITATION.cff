@@ -1,0 +1,29 @@
+cff-version: 1.2.0
+message: "If you use GPDNet in your research, please cite the AAAI 2027 paper below."
+type: software
+title: GPDNet
+version: "0.1.0"
+license: MIT
+authors:
+  - family-names: Li
+    given-names: Tengwei
+  - family-names: Ren
+    given-names: Pengfei
+  - family-names: Tang
+    given-names: Chu
+  - family-names: Xue
+    given-names: Zhou
+preferred-citation:
+  type: conference-paper
+  title: "GPDNet: Bidirectional Joint-Muscle Alignment via Discrete Global Priors and Prior-Guided Residualization"
+  authors:
+    - family-names: Li
+      given-names: Tengwei
+    - family-names: Ren
+      given-names: Pengfei
+    - family-names: Tang
+      given-names: Chu
+    - family-names: Xue
+      given-names: Zhou
+  collection-title: Proceedings of the AAAI Conference on Artificial Intelligence
+  year: 2027
